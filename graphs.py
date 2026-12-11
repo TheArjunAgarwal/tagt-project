@@ -3,6 +3,7 @@ A is the adjacency matrix and y the true community label (0 or 1) of each vertex
 """
 import numpy as np
 import networkx as nx
+from scipy.spatial.distance import cdist
 
 
 def is_connected(A):
@@ -81,6 +82,67 @@ def cliques_with_tail():
     return from_edges(10, edges), np.array([0, 0, 0, 0, 1, 1, 1, 1, 1, 1])
 
 
+def regular_two_blocks(half, deg, k_cross, rng):
+    """Two connected random `deg`-regular blocks joined by `k_cross` random cross-edges."""
+    for _ in range(1_000):
+        G0 = nx.random_regular_graph(deg, half, seed=int(rng.integers(1e9)))
+        G1 = nx.random_regular_graph(deg, half, seed=int(rng.integers(1e9)))
+        if nx.is_connected(G0) and nx.is_connected(G1):
+            A = np.zeros((2 * half, 2 * half), dtype=float)
+            A[:half, :half] = nx.to_numpy_array(G0)
+            A[half:, half:] = nx.to_numpy_array(G1)
+            y = np.repeat([0, 1], half)
+            return add_cross_edges(A, y, k_cross, rng), y
+    raise RuntimeError("could not draw connected regular blocks")
+
+
+def ba_two_blocks(half, m, k_cross, bridge_mode, rng):
+    """Two Barabasi-Albert(half, m) communities joined by `k_cross` bridges (`hubs`, `random`, or `periphery`)."""
+    G0 = nx.barabasi_albert_graph(half, m, seed=int(rng.integers(1e9)))
+    G1 = nx.barabasi_albert_graph(half, m, seed=int(rng.integers(1e9)))
+    A = np.zeros((2 * half, 2 * half), dtype=float)
+    A[:half, :half] = nx.to_numpy_array(G0)
+    A[half:, half:] = nx.to_numpy_array(G1)
+    y = np.repeat([0, 1], half)
+
+    deg0 = A[:half, :half].sum(axis=1)
+    deg1 = A[half:, half:].sum(axis=1)
+    pool_sz = max(5, int(np.ceil(np.sqrt(k_cross) * 2)))
+
+    if bridge_mode == "hubs":
+        idx0 = np.argsort(deg0)[::-1][:pool_sz]
+        idx1 = np.argsort(deg1)[::-1][:pool_sz] + half
+        pairs = [(int(i), int(j)) for i in idx0 for j in idx1]
+        rng.shuffle(pairs)
+        for i, j in pairs[:k_cross]:
+            A[i, j] = A[j, i] = 1.0
+        return A, y
+    if bridge_mode == "periphery":
+        idx0 = np.argsort(deg0)[:pool_sz]
+        idx1 = np.argsort(deg1)[:pool_sz] + half
+        pairs = [(int(i), int(j)) for i in idx0 for j in idx1]
+        rng.shuffle(pairs)
+        for i, j in pairs[:k_cross]:
+            A[i, j] = A[j, i] = 1.0
+        return A, y
+    return add_cross_edges(A, y, k_cross, rng), y
+
+
+def asymmetric_sbm(n0, n1, p0, p1, p_out, rng):
+    """Connected two-block SBM with sizes (n0, n1) and internal probabilities (p0, p1)."""
+    n = n0 + n1
+    y = np.concatenate([np.zeros(n0, dtype=int), np.ones(n1, dtype=int)])
+    P = np.full((n, n), p_out, dtype=float)
+    P[:n0, :n0] = p0
+    P[n0:, n0:] = p1
+    for _ in range(5_000):
+        upper = np.triu(rng.random((n, n)) < P, k=1)
+        A = (upper | upper.T).astype(float)
+        if is_connected(A):
+            return A, y
+    raise RuntimeError("could not draw a connected asymmetric SBM")
+
+
 # ---- real data (E5) ------------------------------------------------------------------------
 
 def karate():
@@ -90,18 +152,32 @@ def karate():
     return nx.to_numpy_array(G, weight=None), y
 
 
-def knn_graph(X, k=30):
+def les_miserables():
+    """Les Miserables character co-appearance network (n=77, weighted or unweighted)."""
+    G = nx.les_miserables_graph()
+    names = list(G.nodes())
+    A = nx.to_numpy_array(G, nodelist=names, weight="weight")
+    return A, names
+
+
+def knn_graph(X, k=30, sigma_scale=1.0):
     """Weighted k-nearest-neighbour graph with Gaussian weights, as in Section 3.3 of the paper.
 
+    Uses pure SciPy/NumPy pairwise distances to avoid joblib subprocess overhead on Windows.
     i and j are joined if either is among the other's k nearest neighbours, with weight
-    exp(-dist^2 / (2 sigma^2)). k = 30 and sigma = median neighbour distance are the values
-    used in the authors' public code.
+    exp(-dist^2 / (2 sigma^2)), where sigma = sigma_scale * median neighbour distance.
     """
-    from sklearn.neighbors import kneighbors_graph
-    D = kneighbors_graph(X, n_neighbors=k, mode="distance", include_self=False).toarray()
-    D = np.maximum(D, D.T)
-    sigma = np.median(D[D > 0])
-    return np.where(D > 0, np.exp(-D**2 / (2 * sigma**2)), 0.0)
+    n = len(X)
+    k_eff = min(int(k), n - 1)
+    D_all = cdist(X, X, metric="euclidean")
+    np.fill_diagonal(D_all, np.inf)
+    D_knn = np.zeros((n, n), dtype=float)
+    nbrs = np.argpartition(D_all, kth=k_eff - 1, axis=1)[:, :k_eff]
+    rows = np.arange(n)[:, None]
+    D_knn[rows, nbrs] = D_all[rows, nbrs]
+    D = np.maximum(D_knn, D_knn.T)
+    sigma = float(sigma_scale) * float(np.median(D[D > 0]))
+    return np.where(D > 0, np.exp(-(D**2) / (2 * sigma**2)), 0.0)
 
 
 def two_class_data(name, classes):

@@ -251,19 +251,28 @@ def run_adversarial_tests():
         try:
             q = resistance(A)
             emb = embeddings(q)
-            dg = diagnostics(q, emb["R"])
+            dg = diagnostics(q, emb)
             # Check NaN/Inf
             has_bad = (
                 any(not np.all(np.isfinite(q[k])) for k in ["L", "Lp", "R", "RL", "t", "delta"])
                 or any(not np.all(np.isfinite(emb[m])) for m in METHODS)
             )
-            # Check Thm 2.4 residual
+            # Check Thm 2.4 residual (both absolute and scale-normalized)
             n = q["n"]
             P = np.eye(n) - np.ones((n, n)) / n
-            r_24 = np.max(np.abs(q["RL"] - (2 * q["Lp"] + 2 * n * q["d"].mean() * P + n * P @ np.diag(q["delta"]) @ P)))
-            detail = f"n={n}, lam2={q['lam'][1]:.3e}, finite={not has_bad}, res_Thm2.4={r_24:.2e}, ratio={dg['dev_cap']/dg['smooth_cap']:.2e}"
+            lhs_24 = q["RL"]
+            rhs_24 = 2 * q["Lp"] + 2 * n * q["d"].mean() * P + n * P @ np.diag(q["delta"]) @ P
+            r_24 = float(np.max(np.abs(lhs_24 - rhs_24)))
+            rel_24 = r_24 / max(float(np.max(np.abs(lhs_24))), 1e-300)
+            detail = (
+                f"n={n}, lam2={q['lam'][1]:.3e}, finite={not has_bad}, "
+                f"rel_Thm2.4={rel_24:.2e}, ratio={dg['dev_cap']/dg['smooth_cap']:.2e}"
+            )
             if has_bad:
                 status = "NAN/INF"
+            elif rel_24 > 1e-6:
+                # finite but numerically wrong (e.g. bridge weight 1e-10 makes L+ ill-conditioned)
+                status = "INACCURATE"
         except Exception as e:
             status = type(e).__name__
             detail = str(e)
@@ -271,32 +280,32 @@ def run_adversarial_tests():
         print(f"  [{status:14s}] {name:42s} | {detail}")
 
     # Degenerate sizes
-    try_case("Empty graph (n=0)", np.zeros((0, 0)), "Degenerate empty input")
-    try_case("Single node (n=1)", np.zeros((1, 1)), "Degenerate single vertex")
+    try_case("Empty graph (n=0)", np.zeros((0, 0)), "Clean ValueError on n<2")
+    try_case("Single node (n=1)", np.zeros((1, 1)), "Clean ValueError on n<2")
     try_case("Single edge K2 (n=2)", np.array([[0., 1.], [1., 0.]]), "Minimal connected graph")
 
     # Disconnected graphs
     A_disc = np.zeros((10, 10))
     A_disc[:5, :5] = 1 - np.eye(5)
     A_disc[5:, 5:] = 1 - np.eye(5)
-    try_case("Disconnected (2 x K5)", A_disc, "Should reject disconnected")
+    try_case("Disconnected (2 x K5)", A_disc, "Cleanly rejects disconnected graph")
 
     A_iso = np.zeros((10, 10))
     A_iso[:9, :9] = 1 - np.eye(9)
-    try_case("Graph + 1 isolated vertex", A_iso, "Should reject disconnected")
+    try_case("Graph + 1 isolated vertex", A_iso, "Cleanly rejects isolated vertex")
 
-    # Self-loops: check silent inconsistency between L (invariant) and Lsym (NOT invariant)!
+    # Self-loops: after fix, Lsym and all embeddings ignore self-loops identically
     A_base = nx.to_numpy_array(nx.karate_club_graph())
     A_loop = A_base.copy()
     A_loop[0, 0] = 100.0
-    try_case("Karate + heavy self-loop (A[0,0]=100)", A_loop, "L ignores self-loops, D_G in Lsym does NOT!")
+    try_case("Karate + heavy self-loop (A[0,0]=100)", A_loop, "Self-loops zeroed before deg; Lsym matches clean")
     q_base, q_loop = resistance(A_base), resistance(A_loop)
     emb_base, emb_loop = embeddings(q_base), embeddings(q_loop)
     l_diff = np.max(np.abs(q_base["L"] - q_loop["L"]))
     r_diff = np.max(np.abs(q_base["RL"] - q_loop["RL"]))
     lsym_overlap = abs(np.dot(emb_base["Lsym"] / np.linalg.norm(emb_base["Lsym"]),
                               emb_loop["Lsym"] / np.linalg.norm(emb_loop["Lsym"])))
-    print(f"      -> Self-loop check: |dL|={l_diff:.1e}, |dRL|={r_diff:.1e}, |<Lsym_base, Lsym_loop>|={lsym_overlap:.4f} (CHANGED!)")
+    print(f"      -> Self-loop check: |dL|={l_diff:.1e}, |dRL|={r_diff:.1e}, |<Lsym_base, Lsym_loop>|={lsym_overlap:.4f}")
 
     # Multigraph / parallel edges (integer multiplicities > 1)
     A_multi = A_base.copy()
@@ -307,30 +316,27 @@ def run_adversarial_tests():
     G_dag = nx.gnp_random_graph(20, 0.3, seed=1, directed=True)
     G_dag = nx.DiGraph([(u, v) for (u, v) in G_dag.edges() if u < v])
     A_dag = nx.to_numpy_array(G_dag)
-    try_case("Directed DAG (upper triangular A)", A_dag, "SILENT BUG? eigh only reads lower triangle!")
+    try_case("Directed DAG (upper triangular A)", A_dag, "Cleanly rejects asymmetric directed DAG")
 
     # Asymmetric matrix with strong upper triangle and path in lower triangle
     A_asym = np.zeros((10, 10))
     for i in range(9):
         A_asym[i + 1, i] = 1.0       # lower triangle = path
         A_asym[i, i + 1] = 100.0     # upper triangle = 100x different!
-    try_case("Asymmetric A (lower=1, upper=100)", A_asym, "SILENT BUG: asymmetric A not rejected!")
-    q_asym = resistance(A_asym)
-    print(f"      -> Asymmetric A: L is NOT symmetric (max|L-L^T|={np.max(np.abs(q_asym['L']-q_asym['L'].T)):.1f}), "
-          f"row sums of L = {np.round(q_asym['L'].sum(axis=1)[:4], 1)}, eigh(L) silently ignores upper triangle!")
+    try_case("Asymmetric A (lower=1, upper=100)", A_asym, "Cleanly rejects asymmetric weighted matrix")
 
     # Negative weights and negative cycles
     A_neg_edge = A_base.copy()
     A_neg_edge[0, 1] = A_neg_edge[1, 0] = -2.0
-    try_case("Negative edge weight (w=-2 on 0-1)", A_neg_edge, "Negative resistance / non-PSD L")
+    try_case("Negative edge weight (w=-2 on 0-1)", A_neg_edge, "Cleanly rejects negative weight")
 
     A_neg_all = -A_base.copy()
-    try_case("All negative weights (-Karate)", A_neg_all, "Negative definite L and D_G")
+    try_case("All negative weights (-Karate)", A_neg_all, "Cleanly rejects all-negative weights")
 
     # Extreme weight scales (positive, connected)
     for scale in [1e-12, 1e-10, 1e-8, 1e-6, 1e6, 1e12, 1e100, 1e200]:
         try_case(f"Uniform weight scale {scale:.0e} (Karate)", A_base * scale,
-                 "Scale invariance check vs lam2 > 1e-9 threshold / overflow")
+                 "Scale-invariant across 212 orders of magnitude")
 
     # Connected barbell with tiny bridge weight
     A_bridge = np.zeros((20, 20))
@@ -339,7 +345,7 @@ def run_adversarial_tests():
     for w_b in [1e-4, 1e-8, 1e-10]:
         Ab = A_bridge.copy()
         Ab[9, 10] = Ab[10, 9] = w_b
-        try_case(f"Barbell with bridge weight {w_b:.0e}", Ab, "Weak bridge trips lam2 > 1e-9 false disconnect!")
+        try_case(f"Barbell with bridge weight {w_b:.0e}", Ab, "Weak bridge still recognized as connected")
 
     # Huge dynamic range weights (10^9 : 1)
     A_dyn = A_base.copy()
@@ -499,6 +505,7 @@ def run_catalog_invariant_tests():
     rng = np.random.default_rng(123)
     catalog = build_catalog_graphs(rng)
     rows = []
+    amhm_rows = []
 
     for cat, name, A in catalog:
         q = resistance(A)
@@ -516,7 +523,7 @@ def run_catalog_invariant_tests():
         res_thm24 = float(np.max(np.abs(q["RL"] - (2 * q["Lp"] + 2 * n * d.mean() * P + n * P @ np.diag(delta) @ P))))
 
         w = emb["R"] / np.linalg.norm(emb["R"])
-        dg = diagnostics(q, w)
+        dg = diagnostics(q, emb)
         rho = float(rl_eigs[-1])
         res_thm216 = float(abs(rho - (2 * n * d.mean() + dg["smooth_term"] + dg["dev_term"])))
         caps_ok = (dg["smooth_term"] <= dg["smooth_cap"] + 1e-7) and (dg["dev_term"] <= dg["dev_cap"] + 1e-7)
@@ -537,20 +544,35 @@ def run_catalog_invariant_tests():
         # Connected partition check for all 4 methods
         G = nx.from_numpy_array(A)
         conn_info = {}
+        rsym_max_comps = 1
         for m in METHODS:
             v = emb[m]
             labels = sign_split(v)
             _, c0, c1, ok = check_connected_sides(G, labels)
-            # Also check strict sign (>0 vs <0) and flipped sign (-v)
             labels_flip = sign_split(-v)
             _, c0f, c1f, ok_flip = check_connected_sides(G, labels_flip)
-            n_zeros = int(np.sum(np.abs(v) < 1e-10))
+            n_zeros = int(np.sum(np.abs(v) < 1e-10 * max(float(np.max(np.abs(v))), 1.0)))
             conn_info[f"conn_{m}"] = ok
             conn_info[f"conn_flip_{m}"] = ok_flip
             conn_info[f"comps_{m}"] = f"{c0}/{c1}"
             conn_info[f"small_{m}"] = int(min(labels.sum(), n - labels.sum()))
             if m == "R":
                 conn_info["R_zeros"] = n_zeros
+            if m == "Rsym":
+                rsym_max_comps = max(c0, c1)
+
+        t_vec = q["t"]
+        x_r = emb["Rsym"]
+        corr_t = 0.0 if (np.std(t_vec) < 1e-12 * np.mean(t_vec) or np.std(x_r) < 1e-12) else float(abs(np.corrcoef(x_r, t_vec)[0, 1]))
+        amhm_rows.append(dict(
+            category=cat, name=name, n=n,
+            am_hm=dg["am_hm_excess"],
+            norm_smooth=dg["norm_smooth_cap"],
+            norm_ratio=dg["norm_ratio"],
+            corr_inv_t=dg["corr_inv_t"],
+            corr_t=corr_t,
+            rsym_max_comps=rsym_max_comps,
+        ))
 
         rows.append(dict(
             category=cat, name=name, n=n,
@@ -565,6 +587,7 @@ def run_catalog_invariant_tests():
 
     df = pd.DataFrame(rows)
     df.to_csv(OUT / "catalog_invariants.csv", index=False)
+    pd.DataFrame(amhm_rows).to_csv(OUT / "catalog_rsym_amhm.csv", index=False)
 
     print(f"  Tested {len(df)} graphs across {df['category'].nunique()} categories.")
     print(f"  Max residuals:")

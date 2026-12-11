@@ -5,7 +5,9 @@ Each check prints one line; the script stops with an error if any check fails.
 """
 import numpy as np
 import networkx as nx
-from reslap import resistance, embeddings, sign_split, diagnostics
+from scipy.linalg import eigh
+from sklearn.metrics import adjusted_rand_score
+from reslap import resistance, embeddings, sign_split, diagnostics, kmeans2_1d, best_sweep_ari
 from graphs import two_blocks, add_tail, bowtie, cliques_with_tail, from_edges
 
 rng = np.random.default_rng(0)
@@ -104,5 +106,89 @@ emb = embeddings(resistance(A))
 tail_cut = np.array([0] * 8 + [1, 1])
 check("two K4 + tail: L and Rsym find the cliques, R cuts off the tail",
       same(sign_split(emb["L"]), y) and same(sign_split(emb["Rsym"]), y) and same(sign_split(emb["R"]), tail_cut))
+
+# 12. Exact Rank-2 (R0, T) generalized eigenvalue identity for Rsym.
+A_asym = random_connected()
+q_asym = resistance(A_asym)
+emb_asym = embeddings(q_asym)
+t = q_asym["t"]
+T = np.diag(t)
+R0 = q_asym["RL"] - 2.0 * q_asym["Lp"]
+x_star = 1.0 / t - 1.0 / t.mean()
+am_hm = float(t.mean() / (q_asym["n"] / np.sum(1.0 / t)))
+lhs = R0 @ x_star
+rhs = am_hm * (T @ x_star)
+check("rank-2 (R0, T) identity: R0 (1/t - 1/t_bar) = (AM/HM) T (1/t - 1/t_bar)",
+      np.allclose(lhs, rhs, atol=1e-10))
+mu_r0, _ = eigh(R0, T)
+# Largest generalized eig is AM/HM, middle (n-2) are 1.0, smallest (trivial null) is 0.0
+check("rank-2 (R0, T) spectrum is {0, 1^(n-2), AM(t)/HM(t)}",
+      np.isclose(mu_r0[0], 0.0, atol=1e-10)
+      and np.allclose(mu_r0[1:-1], 1.0, atol=1e-10)
+      and np.isclose(mu_r0[-1], am_hm, atol=1e-10))
+dg_full = diagnostics(q_asym, emb_asym)
+check("diagnostics exposes normalized AM/HM excess and |corr(x_Rsym, 1/t)|",
+      np.isclose(dg_full["am_hm_excess"], am_hm - 1.0, atol=1e-12)
+      and 0.0 <= dg_full["corr_inv_t"] <= 1.0 + 1e-12)
+
+# 13. Input validation, self-loop invariance, and scale invariance.
+def raises_value_error(fn):
+    try:
+        fn()
+        return False
+    except ValueError:
+        return True
+
+A_bad_asym = np.array([[0.0, 1.0, 0.0], [2.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+A_bad_neg = np.array([[0.0, 1.0, -0.5], [1.0, 0.0, 1.0], [-0.5, 1.0, 0.0]])
+A_disc = np.block([[np.ones((2, 2)) - np.eye(2), np.zeros((2, 2))],
+                   [np.zeros((2, 2)), np.ones((2, 2)) - np.eye(2)]])
+check("input validation rejects n<2, asymmetric, negative, and disconnected graphs",
+      raises_value_error(lambda: resistance(np.zeros((1, 1))))
+      and raises_value_error(lambda: resistance(A_bad_asym))
+      and raises_value_error(lambda: resistance(A_bad_neg))
+      and raises_value_error(lambda: resistance(A_disc)))
+
+A_kar = nx.to_numpy_array(nx.karate_club_graph())
+A_kar_loop = A_kar.copy()
+A_kar_loop[0, 0] = 100.0
+emb_clean = embeddings(resistance(A_kar))
+emb_loop = embeddings(resistance(A_kar_loop))
+check("self-loop invariance: Lsym and all embeddings ignore self-loops",
+      all(np.allclose(np.abs(emb_clean[m]), np.abs(emb_loop[m]), atol=1e-10) for m in emb_clean))
+
+emb_tiny = embeddings(resistance(1e-12 * A_kar))
+emb_huge = embeddings(resistance(1e6 * A_kar))
+check("scale invariance across 1e-12 .. 1e6",
+      all(same(sign_split(emb_tiny[m]), sign_split(emb_huge[m])) for m in emb_clean))
+
+# 14. Zero-entry & sign-flip invariance (odd paths, spiders, Davis Southern Women).
+p9 = nx.to_numpy_array(nx.path_graph(9))
+dsw = nx.to_numpy_array(nx.davis_southern_women_graph())
+spider3 = np.zeros((31, 31))
+for arm in range(3):
+    prev = 0
+    for step in range(10):
+        node = 1 + arm * 10 + step
+        spider3[prev, node] = spider3[node, prev] = 1.0
+        prev = node
+
+ok_zero = True
+for G_arr in (p9, dsw, spider3):
+    e_g = embeddings(resistance(G_arr))
+    G_nx = nx.from_numpy_array(G_arr)
+    for m in e_g:
+        s1 = sign_split(e_g[m])
+        s2 = sign_split(-e_g[m])
+        ok_zero &= (adjusted_rand_score(s1, s2) == 1.0)
+        if m == "R":
+            ok_zero &= all(nx.is_connected(G_nx.subgraph(np.flatnonzero(s1 == c))) for c in (0, 1))
+check("zero-snapped sign_split is sign-flip invariant and connected for R (P9, Spider, Davis)", ok_zero)
+
+# 15. Exact 1D 2-means check.
+v_bimodal = np.array([-3.0, -2.9, -2.8, 0.9, 1.0, 1.1])
+check("kmeans2_1d recovers planted 1D split exactly",
+      same(kmeans2_1d(v_bimodal), np.array([0, 0, 0, 1, 1, 1]))
+      and best_sweep_ari(np.array([0, 0, 0, 1, 1, 1]), v_bimodal) == 1.0)
 
 print("\nAll checks passed.")

@@ -60,6 +60,30 @@ def analyze_clustering():
     ).reset_index()
     fam.to_csv(RES / "summary_by_family.csv", index=False)
 
+    # 1b. Per-setting summary table (read by generate_report.py)
+    sett = df.groupby(["suite", "family", "param_name", "param_val"], sort=False).agg(
+        n_runs=("ari_R", "size"),
+        n_nodes=("n", "median"),
+        ari_L=("ari_L", "mean"),
+        ari_Lsym=("ari_Lsym", "mean"),
+        ari_R=("ari_R", "mean"),
+        ari_Rsym=("ari_Rsym", "mean"),
+        nmi_L=("nmi_L", "mean"),
+        nmi_Lsym=("nmi_Lsym", "mean"),
+        nmi_R=("nmi_R", "mean"),
+        nmi_Rsym=("nmi_Rsym", "mean"),
+        small_L=("small_L", "median"),
+        small_Lsym=("small_Lsym", "median"),
+        small_R=("small_R", "median"),
+        small_Rsym=("small_Rsym", "median"),
+        smooth_cap=("smooth_cap", "median"),
+        dev_cap=("dev_cap", "median"),
+        ratio=("ratio", "median"),
+        top_weight=("top_weight", "median"),
+        overlap=("overlap", "median"),
+    ).reset_index()
+    sett.to_csv(RES / "summary_by_setting.csv", index=False)
+
     print("\n1. MEAN ARI BY TOPOLOGY FAMILY:")
     print(f"  {'Suite':5s} {'Family':40s} {'N':>4s} {'L':>6s} {'Lsym':>6s} {'R':>6s} {'Rsym':>6s} {'ratio':>8s} {'top_w':>6s} {'smR':>4s}")
     print("  " + "-" * 96)

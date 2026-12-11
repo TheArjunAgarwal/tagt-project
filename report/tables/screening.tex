@@ -1,0 +1,52 @@
+\footnotesize
+\begin{tabular}{lrrrrrr}
+\toprule
+Family & Graphs & L & Lsym & R & Rsym & Degree \\
+\midrule
+\multicolumn{7}{l}{\textit{R works: all four methods agree}} \\
+\quad Real kNN: Iris (0v1) & 2 & 1.00 & 1.00 & 1.00 & 1.00 & 0.08 \\
+\quad SBM + 1 heavy cross-edge & 60 & 1.00 & 1.00 & 1.00 & 1.00 & 0.00 \\
+\quad Barbell (2x K40 + path) & 4 & 0.99 & 0.98 & 0.97 & 0.99 & 0.00 \\
+\quad Relaxed caveman (2x 5*K10) & 45 & 0.97 & 0.97 & 0.90 & 0.97 & $-$0.01 \\
+\quad Two Hypercubes Q6 (64+64) & 75 & 0.99 & 0.99 & 0.89 & 0.99 & 0.00 \\
+\quad Random 10-regular blocks & 105 & 0.99 & 0.99 & 0.78 & 0.97 & 0.00 \\
+\midrule
+\multicolumn{7}{l}{\textit{Only R fails}} \\
+\quad BA(m=3) bridges=periphery & 45 & 1.00 & 1.00 & 0.70 & 1.00 & 0.00 \\
+\quad Two 2D grids (10x10) & 60 & 0.73 & 0.74 & 0.50 & 0.73 & 0.00 \\
+\quad Watts-Strogatz(k=8, cross=15) & 90 & 0.77 & 0.77 & 0.33 & 0.77 & 0.00 \\
+\quad Spatial Delaunay (2 blobs) & 45 & 0.79 & 0.79 & 0.32 & 0.79 & 0.00 \\
+\quad Two random bipartite (50+50 each) & 60 & 1.00 & 1.00 & 0.29 & 1.00 & 0.00 \\
+\quad Dynamic SBM edge deletions & 60 & 1.00 & 1.00 & 0.20 & 1.00 & 0.00 \\
+\quad Ultra-dense SBM (p\_in=0.8) & 60 & 0.99 & 1.00 & 0.17 & 1.00 & 0.00 \\
+\quad Density imbalance (p0=0.4,p\_out=0.01) & 75 & 0.82 & 0.99 & 0.09 & 0.94 & 0.75 \\
+\quad Spatial Gabriel (2 blobs) & 45 & 0.79 & 0.79 & 0.07 & 0.79 & 0.00 \\
+\quad Density imbalance (p0=0.4,p\_out=0.04) & 75 & 0.62 & 0.93 & 0.00 & 0.94 & 0.75 \\
+\quad Real kNN: Wine (0v1) & 5 & 0.79 & 0.81 & 0.00 & 0.74 & 0.10 \\
+\quad Real kNN: Wine (1v2) & 5 & 0.78 & 0.79 & $-$0.01 & 0.75 & 0.00 \\
+\midrule
+\multicolumn{7}{l}{\textit{R and Rsym fail, Laplacian methods work}} \\
+\quad BA(m=3) bridges=random & 45 & 0.99 & 1.00 & 0.36 & 0.67 & 0.00 \\
+\quad BA(m=3) bridges=hubs & 45 & 1.00 & 1.00 & 0.31 & 0.67 & 0.00 \\
+\quad Holme-Kim(m=3,p=0.8) & 45 & 0.98 & 0.99 & 0.25 & 0.66 & 0.00 \\
+\quad DC-SBM Pareto(a=3.0) & 45 & 0.97 & 1.00 & 0.10 & 0.64 & 0.00 \\
+\quad DC-SBM Pareto(a=2.0) & 45 & 0.76 & 0.99 & 0.04 & 0.45 & 0.00 \\
+\quad Spatial RGG (2 blobs, r=1.0) & 45 & 0.63 & 0.79 & 0.04 & 0.39 & 0.00 \\
+\quad Weighted SBM heavy internal hubs & 60 & 1.00 & 1.00 & 0.02 & 0.25 & 0.00 \\
+\quad DC-SBM Pareto(a=1.5) & 45 & 0.66 & 0.98 & 0.00 & 0.34 & 0.00 \\
+\quad Weighted SBM lognormal weights & 45 & 0.99 & 0.95 & 0.00 & 0.67 & 0.00 \\
+\quad Real kNN: Digits (4v9) & 5 & 0.00 & 0.77 & 0.00 & 0.00 & 0.03 \\
+\quad Real kNN: Digits (3v8) & 5 & 0.00 & 0.82 & 0.00 & 0.00 & 0.00 \\
+\quad Core-periphery (60@0.5 vs 140@0.05) & 60 & 0.20 & 0.72 & $-$0.01 & 0.39 & 1.00 \\
+\midrule
+\multicolumn{7}{l}{\textit{Rsym beats Lsym (sign split)}} \\
+\quad Size imbalance (p\_in=0.3,p\_out=0.05) & 75 & 0.87 & 0.63 & 0.07 & 0.92 & 0.76 \\
+\quad Size imbalance (p\_in=0.3,p\_out=0.01) & 75 & 0.97 & 0.79 & 0.06 & 1.00 & 0.79 \\
+\midrule
+\multicolumn{7}{l}{\textit{Hard for every method}} \\
+\quad Two random trees (n=100+100) & 60 & 0.44 & 0.44 & 0.26 & 0.43 & 0.00 \\
+\quad Two blocks + long tail (lollipop) & 90 & 0.35 & 0.60 & 0.09 & 0.35 & 0.05 \\
+\quad Two elongated grids (25x4) & 45 & 0.10 & 0.10 & 0.06 & 0.10 & 0.00 \\
+\quad Real kNN: BreastCancer & 5 & 0.00 & 0.55 & 0.00 & 0.01 & 0.06 \\
+\bottomrule
+\end{tabular}

@@ -10,6 +10,7 @@ Systematically stress-tests:
 
 All seeds are fixed and recorded for full reproducibility.
 """
+import hashlib
 import sys
 import warnings
 from pathlib import Path
@@ -31,14 +32,33 @@ OUT = Path(__file__).resolve().parent / "results"
 OUT.mkdir(parents=True, exist_ok=True)
 
 
+def stable_seed(*parts):
+    """Deterministic 31-bit integer seed independent of PYTHONHASHSEED."""
+    key = "|".join(map(str, parts)).encode("utf-8")
+    return int.from_bytes(hashlib.sha256(key).digest()[:8], "little") % (2**31)
+
+
+def ensure_internal_connected(G, rng):
+    """Patch any disconnected components inside a single community graph internally."""
+    G = nx.convert_node_labels_to_integers(G)
+    if nx.is_connected(G):
+        return G
+    comps = [list(c) for c in nx.connected_components(G)]
+    for c_idx in range(1, len(comps)):
+        u = int(rng.choice(comps[0]))
+        v = int(rng.choice(comps[c_idx]))
+        G.add_edge(u, v)
+    return G
+
+
 # ---------------------------------------------------------------------------
 # Helpers for building connected 2-community graphs across topologies
 # ---------------------------------------------------------------------------
 
 def join_two_graphs(G0, G1, k_cross, rng, mode="random"):
-    """Join two graphs G0, G1 with k_cross edges according to `mode`."""
-    G0 = nx.convert_node_labels_to_integers(G0)
-    G1 = nx.convert_node_labels_to_integers(G1)
+    """Join two internally connected graphs G0, G1 with exact k_cross cross-community edges."""
+    G0 = ensure_internal_connected(G0, rng)
+    G1 = ensure_internal_connected(G1, rng)
     n0, n1 = len(G0), len(G1)
     n = n0 + n1
     A = np.zeros((n, n), dtype=float)
@@ -77,14 +97,7 @@ def join_two_graphs(G0, G1, k_cross, rng, mode="random"):
                 added += 1
             tries += 1
 
-    # Ensure connected
-    G = nx.from_numpy_array(A)
-    if not nx.is_connected(G):
-        comps = [list(c) for c in nx.connected_components(G)]
-        for c_idx in range(1, len(comps)):
-            u = int(rng.choice(comps[0]))
-            v = int(rng.choice(comps[c_idx]))
-            A[u, v] = A[v, u] = 1.0
+    # Because both G0 and G1 are internally connected and k_cross >= 1, A is already connected.
     return A, y
 
 
@@ -167,7 +180,7 @@ def make_spatial_two_clusters(n_half, sep, kind, rng, radius=0.45):
 
 
 def make_caveman_two_super(n_cliques_per_side, clique_size, p_rewire, rng):
-    """2 super-communities, each a ring of `n_cliques_per_side` cliques, joined by weak bridges."""
+    """2 super-communities, each a ring of `n_cliques_per_side` cliques, joined by 3 weak bridges."""
     def super_block():
         G = nx.ring_of_cliques(n_cliques_per_side, clique_size)
         if p_rewire > 0:
@@ -179,6 +192,10 @@ def make_caveman_two_super(n_cliques_per_side, clique_size, p_rewire, rng):
                     if w != u and not G.has_edge(u, w):
                         G.remove_edge(u, v)
                         G.add_edge(u, w)
+                        if not nx.is_connected(G):
+                            # Revert rewiring if it disconnects the super-community internally
+                            G.remove_edge(u, w)
+                            G.add_edge(u, v)
         return G
     return join_two_graphs(super_block(), super_block(), k_cross=3, rng=rng)
 
@@ -210,13 +227,15 @@ def run_suite():
     rows = []
     SEEDS = 15
 
-    def eval_setting(suite, family, param_name, param_val, make_fn, n_seeds=SEEDS):
+    def eval_setting(suite, family, param_name, param_val, make_fn, n_seeds=SEEDS, n_target=None):
+        base_seed = stable_seed(suite, family, param_val)
         for s in range(n_seeds):
-            rng = np.random.default_rng([abs(hash((suite, family, str(param_val)))) % (2**31), s])
+            rng = np.random.default_rng([base_seed, s])
             A, y = make_fn(rng)
             if A is None or len(A) < 4 or not is_connected(A):
                 continue
             res = analyse(A, y)
+            n_cur = int(res["n"])
             res.update(
                 suite=suite,
                 family=family,
@@ -224,6 +243,7 @@ def run_suite():
                 param_val=str(param_val),
                 seed=s,
                 ratio=res["dev_cap"] / res["smooth_cap"],
+                n_dropped=int(n_target - n_cur) if n_target is not None else 0,
             )
             rows.append(res)
         print(f"  done: {suite:4s} | {family:34s} | {param_name}={param_val}", flush=True)
@@ -276,11 +296,11 @@ def run_suite():
                      lambda rng, k=k: make_elongated_grids_parallel(25, 4, k, rng))
     for sep in [2.5, 3.5, 4.5]:
         eval_setting("S5", "Spatial RGG (2 blobs, r=1.0)", "sep", sep,
-                     lambda rng, s=sep: make_spatial_two_clusters(100, s, "rgg", rng, radius=1.0))
+                     lambda rng, s=sep: make_spatial_two_clusters(100, s, "rgg", rng, radius=1.0), n_target=200)
         eval_setting("S5", "Spatial Delaunay (2 blobs)", "sep", sep,
-                     lambda rng, s=sep: make_spatial_two_clusters(100, s, "delaunay", rng))
+                     lambda rng, s=sep: make_spatial_two_clusters(100, s, "delaunay", rng), n_target=200)
         eval_setting("S5", "Spatial Gabriel (2 blobs)", "sep", sep,
-                     lambda rng, s=sep: make_spatial_two_clusters(100, s, "gabriel", rng))
+                     lambda rng, s=sep: make_spatial_two_clusters(100, s, "gabriel", rng), n_target=200)
 
     # ---- S6: Asymmetric Communities, Core-Periphery, Caveman ----
     # S6a: Size imbalance
@@ -382,6 +402,7 @@ def run_suite():
     real_specs = [
         ("Iris (0v1)", "iris", [0, 1]),
         ("Wine (0v1)", "wine", [0, 1]),
+        ("Wine (1v2)", "wine", [1, 2]),
         ("Digits (3v8)", "digits", [3, 8]),
         ("Digits (4v9)", "digits", [4, 9]),
         ("BreastCancer", "breast_cancer", [0, 1]),
@@ -406,8 +427,13 @@ def run_suite():
                 edges = list(G.edges())
                 rng.shuffle(edges)
                 n_del = int(df * len(edges))
-                # Delete edges without disconnecting (fast check via spanning tree preservation)
-                st = set(tuple(sorted(e)) for e in nx.minimum_spanning_tree(G).edges())
+                # Delete edges without disconnecting: protect a spanning tree, then delete in random order.
+                # The protected tree must be RANDOM. On an unweighted graph nx.minimum_spanning_tree
+                # follows edge-listing order, which protected ~38 of ~48 cross-community edges and made
+                # the "80% deletion" setting keep ~4x the nominal share of cross edges (audit fix).
+                for a, b in G.edges():
+                    G[a][b]["tree_key"] = float(rng.random())
+                st = set(tuple(sorted(e)) for e in nx.minimum_spanning_tree(G, weight="tree_key").edges())
                 removed = 0
                 for u, v in edges:
                     if removed >= n_del:

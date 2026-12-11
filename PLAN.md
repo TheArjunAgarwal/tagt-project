@@ -1,3 +1,5 @@
+> **Original plan, kept for the record.** The work grew beyond it (a 1,756-graph screening stage, new experiments E1b, E4 and E5, and the Rsym analysis of Section 3.2). For the final structure see `README.md`; for results see `Report.pdf`. Experiment numbers here do not match the report.
+
 # Project 2 plan — Resistance-based graph clustering: a small empirical study
 
 Reference: Deshpande & Lather, *Spectral properties of the resistance Laplacian…* (arXiv:2609.04768v1).
