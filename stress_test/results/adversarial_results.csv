@@ -1,0 +1,34 @@
+case,status,detail,note
+Empty graph (n=0),IndexError,index 1 is out of bounds for axis 0 with size 0,Degenerate empty input
+Single node (n=1),IndexError,index 1 is out of bounds for axis 0 with size 1,Degenerate single vertex
+Single edge K2 (n=2),OK,"n=2, lam2=2.000e+00, finite=True, res_Thm2.4=0.00e+00, ratio=0.00e+00",Minimal connected graph
+Disconnected (2 x K5),AssertionError,graph is not connected,Should reject disconnected
+Graph + 1 isolated vertex,AssertionError,graph is not connected,Should reject disconnected
+"Karate + heavy self-loop (A[0,0]=100)",OK,"n=34, lam2=1.187e+00, finite=True, res_Thm2.4=1.07e-14, ratio=3.75e+00","L ignores self-loops, D_G in Lsym does NOT!"
+Parallel edges (multiplicity 5 on 0-1),OK,"n=34, lam2=1.191e+00, finite=True, res_Thm2.4=8.88e-15, ratio=3.76e+00",Treated as edge weight 5 (5 parallel unit resistors)
+Directed DAG (upper triangular A),AssertionError,graph is not connected,SILENT BUG? eigh only reads lower triangle!
+"Asymmetric A (lower=1, upper=100)",OK,"n=10, lam2=9.903e+01, finite=True, res_Thm2.4=2.02e-02, ratio=5.34e-01",SILENT BUG: asymmetric A not rejected!
+Negative edge weight (w=-2 on 0-1),OK,"n=34, lam2=1.145e+00, finite=True, res_Thm2.4=1.60e-14, ratio=3.70e+00",Negative resistance / non-PSD L
+All negative weights (-Karate),AssertionError,graph is not connected,Negative definite L and D_G
+Uniform weight scale 1e-12 (Karate),AssertionError,graph is not connected,Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e-10 (Karate),AssertionError,graph is not connected,Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e-08 (Karate),OK,"n=34, lam2=1.187e-08, finite=True, res_Thm2.4=9.54e-07, ratio=3.75e+00",Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e-06 (Karate),OK,"n=34, lam2=1.187e-06, finite=True, res_Thm2.4=7.45e-09, ratio=3.75e+00",Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e+06 (Karate),OK,"n=34, lam2=1.187e+06, finite=True, res_Thm2.4=6.78e-21, ratio=3.75e+00",Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e+12 (Karate),OK,"n=34, lam2=1.187e+12, finite=True, res_Thm2.4=9.69e-27, ratio=3.75e+00",Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e+100 (Karate),OK,"n=34, lam2=1.187e+100, finite=True, res_Thm2.4=4.06e-115, ratio=3.75e+00",Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Uniform weight scale 1e+200 (Karate),OK,"n=34, lam2=1.187e+200, finite=True, res_Thm2.4=1.16e-214, ratio=3.75e+00",Scale invariance check vs lam2 > 1e-9 threshold / overflow
+Barbell with bridge weight 1e-04,OK,"n=20, lam2=2.000e-05, finite=True, res_Thm2.4=3.21e-06, ratio=2.00e-06",Weak bridge trips lam2 > 1e-9 false disconnect!
+Barbell with bridge weight 1e-08,OK,"n=20, lam2=2.000e-09, finite=True, res_Thm2.4=5.06e+02, ratio=5.07e-07",Weak bridge trips lam2 > 1e-9 false disconnect!
+Barbell with bridge weight 1e-10,AssertionError,graph is not connected,Weak bridge trips lam2 > 1e-9 false disconnect!
+Huge dynamic weight range (1 vs 1e9),OK,"n=34, lam2=2.289e+08, finite=True, res_Thm2.4=3.97e-23, ratio=4.92e+00",Conditioning & precision stress
+K30 + 1e-12 weight jitter (tie-break),OK,"n=30, lam2=3.000e+01, finite=True, res_Thm2.4=4.44e-16, ratio=3.20e-12",Near-degenerate eigenspace
+Long path P_50,OK,"n=50, lam2=3.947e-03, finite=True, res_Thm2.4=1.36e-12, ratio=7.74e-01","High diameter, small lam2 ~ pi^2/n^2"
+Long path P_200,OK,"n=200, lam2=2.467e-04, finite=True, res_Thm2.4=9.46e-11, ratio=8.10e-01","High diameter, small lam2 ~ pi^2/n^2"
+Long path P_500,OK,"n=500, lam2=3.948e-05, finite=True, res_Thm2.4=3.78e-10, ratio=8.18e-01","High diameter, small lam2 ~ pi^2/n^2"
+Long path P_1000,OK,"n=1000, lam2=9.870e-06, finite=True, res_Thm2.4=8.15e-09, ratio=8.20e-01","High diameter, small lam2 ~ pi^2/n^2"
+Star S_50 (n=51),OK,"n=51, lam2=1.000e+00, finite=True, res_Thm2.4=1.42e-13, ratio=4.80e-01",Extreme degree skew & multiplicity n-2
+Star S_500 (n=501),OK,"n=501, lam2=1.000e+00, finite=True, res_Thm2.4=6.93e-12, ratio=4.98e-01",Extreme degree skew & multiplicity n-2
+Star S_1500 (n=1501),OK,"n=1501, lam2=1.000e+00, finite=True, res_Thm2.4=2.05e-11, ratio=4.99e-01",Extreme degree skew & multiplicity n-2
+"Lollipop(50, 150) (max cover time)",OK,"n=200, lam2=2.674e-04, finite=True, res_Thm2.4=1.08e-07, ratio=9.87e-01",Extreme resistance asymmetry
+"Barbell(30, 50)",OK,"n=110, lam2=1.020e-03, finite=True, res_Thm2.4=9.15e-09, ratio=1.04e-01",Two cliques + long bridge path
