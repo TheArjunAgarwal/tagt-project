@@ -1,0 +1,522 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{../figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.1}
+\setcounter{topnumber}{3}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}[section]
+\newtheorem{lemma}[proposition]{Lemma}
+\theoremstyle{remark}
+\newtheorem{remark}[proposition]{Remark}
+
+\newcommand{\R}{\mathcal R}
+\newcommand{\T}{\mathcal T}
+\newcommand{\Ro}{\mathcal R_0}
+\newcommand{\one}{\mathbf 1}
+\newcommand{\Ldag}{L^{\dagger}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\AM}{\mathrm{AM}}
+\newcommand{\HM}{\mathrm{HM}}
+\newcommand{\meth}[1]{\textsf{#1}}
+
+\title{\textbf{Resistance-Based Graph Clustering:\\ A Small Empirical Study}\\[4pt]
+\large Topics in Applied Graph Theory --- Project 2}
+\author{Rushikesh Vishwasrao (MDS202527) \and Arjun Maneesh Agarwal (BMC202413)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We ask on which graphs spectral clustering with the resistance Laplacian of Deshpande and Lather~\cite{DL} gives useful two-way partitions, and how it compares with ordinary Laplacian clustering. We compare four methods: the unnormalized and normalized Laplacian (\meth{L}, \meth{Lsym}) and the unnormalized and normalized resistance Laplacian (\meth{R}, \meth{Rsym}). We screened 36 families of graphs (1{,}756 graphs), selected the families where the methods disagree, and studied them in five controlled experiments (4{,}756 graphs in all, including the screening) and on four real data sets. The behaviour of \meth{R} is predicted by one ratio built from the paper's Theorem~2.16: when it is small \meth{R} finds the communities, when it is large \meth{R} cuts off the most remote vertex. For \meth{Rsym} we prove that its eigenproblem contains an exact \emph{centrality direction}, $1/t_i-1/\bar t$, and a second ratio predicts when \meth{Rsym} follows it. This one mechanism explains both why \meth{Rsym} fails on scale-free communities and why it sometimes beats the normalized Laplacian: the latter happens only when the communities differ in centrality, and there a split by vertex degree alone does as well. Overall the normalized Laplacian was the most reliable of the four methods.
+\end{abstract}
+
+\tableofcontents
+
+%=====================================================================
+\section{Question and main findings}\label{sec:intro}
+
+\paragraph{Question (from the project brief).} On what kinds of graphs does spectral clustering with the \emph{resistance Laplacian} give useful partitions, and how does it compare with ordinary Laplacian clustering?
+
+\paragraph{Main findings.}
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Unnormalized resistance clustering (\meth{R})} recovers two communities only when they are joined by few edges \emph{and} no vertex is much more remote than the rest. One leaf, a sparse graph, or a few dozen edges between the communities is enough to make it cut off a single remote vertex instead. The \emph{cap ratio} $\rho$ (Section~\ref{sec:R}), built from two quantities in the paper's Theorem~2.16, predicts this on 4{,}756 graphs: \meth{R} scored above $0.95$ on every graph with $\rho\le0.5$, and failed (ARI below $0.1$) on 87\% to 93\% of the graphs with $\rho>3$.
+\item \textbf{Normalized resistance clustering (\meth{Rsym})} is much more robust and usually agrees with the Laplacian methods. We prove (Proposition~\ref{prop:centrality}) that its eigenproblem contains a built-in competitor to the community vector, the \emph{centrality direction} $x^*_i=1/t_i-1/\bar t$, which separates central vertices from remote ones. When a second ratio $\nu$ is above about $1$, the \meth{Rsym} vector \emph{is} this direction (correlation above $0.9$ on 99\% of such graphs). This makes \meth{Rsym} fail on communities that contain hubs and leaves.
+\item \textbf{The same mechanism is why \meth{Rsym} sometimes beats \meth{Lsym}.} When the communities differ in size or density, ``central against remote'' \emph{is} the community split. But on 294 of the 299 graphs where \meth{Rsym} beat \meth{Lsym} by more than $0.2$, splitting the vertices by degree alone already scored at least $0.95$. Part of the gap is also due to splitting by sign.
+\item \textbf{Overall}, the normalized Laplacian was the most reliable method; \meth{R} beat it by more than $0.2$ on only 2 of 4{,}756 graphs. The resistance methods are best read as detectors of \emph{remoteness} (\meth{R}) and \emph{centrality} (\meth{Rsym}).
+\end{enumerate}
+
+%=====================================================================
+\section{The four methods}\label{sec:methods}
+
+Throughout, $G$ is a connected graph on $n$ vertices with adjacency matrix $A$, degree matrix $D_G$ and Laplacian $L=D_G-A$, with eigenvalues $0=\lambda_1<\lambda_2\le\dots\le\lambda_n$, and $\Ldag$ is the Moore--Penrose inverse of $L$. We follow Deshpande and Lather~\cite{DL}; theorem and section numbers of the form ``Theorem 2.16'' refer to that paper.
+
+\paragraph{Effective resistance and transmission.} Treat every edge as a unit resistor. The effective resistance between vertices $i$ and $j$ is
+\[
+r_{ij}=(\Ldag)_{ii}+(\Ldag)_{jj}-2(\Ldag)_{ij}.
+\]
+It is small when $i$ and $j$ are joined by many short paths and large when they are joined only through a bottleneck. The \emph{transmission} of a vertex is $t_i=\sum_j r_{ij}$: small for a vertex near the ``centre'' of the graph, large for a remote one.
+
+\paragraph{Resistance Laplacian.} With $R=[r_{ij}]$ and $\T=\operatorname{diag}(t_1,\dots,t_n)$, the resistance Laplacian is
+\[
+\R=\T-R,\qquad x^\top\R x=\sum_{i<j}r_{ij}(x_i-x_j)^2 .
+\]
+Like $L$, it is symmetric, positive semidefinite and satisfies $\R\one=0$. The difference is the direction of the optimization: for $L$ one \emph{minimizes} $x^\top Lx$ (a large weight means ``close''), for $\R$ one \emph{maximizes} $x^\top\R x$ (a large resistance means ``far apart'').
+
+\paragraph{Four methods.} To keep ``resistance versus Laplacian'' apart from ``normalized versus unnormalized'', we compare the four methods in Table~\ref{tab:methods}.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\textwidth}{lYY}
+\toprule
+ & Unnormalized & Normalized \\
+\midrule
+Laplacian & \meth{L}: Fiedler vector (second-smallest eigenvector of $L$) & \meth{Lsym}: second-smallest solution of $Lx=\lambda D_Gx$ (normalized cut~\cite{SM}) \\
+Resistance & \meth{R}: top eigenvector of $\R$ (resistance ratio cut, Theorem 3.4) & \meth{Rsym}: top solution of $\R x=\mu\T x$ (normalized resistance cut, Theorem 3.7) \\
+\bottomrule
+\end{tabularx}
+\caption{The four methods. Each turns the graph into one number per vertex.}\label{tab:methods}
+\end{table}
+
+\paragraph{From a vector to two clusters.} The paper splits the vertices by the \emph{sign} of the vector (Section 3.3), and this is our main rule. Because a sign split can fail even when the vector itself separates the clusters well, we also record the best split by \emph{1-D 2-means}: the threshold that minimizes the within-cluster sum of squares, computed exactly. Where the two rules disagree we say so.
+
+\paragraph{Score.} We use the adjusted Rand index (ARI) between the computed split and the planted communities: $1$ means identical, about $0$ means no better than chance. We also record the size of the smaller side, which shows at once when a method has cut off only a handful of vertices.
+
+%=====================================================================
+\section{Why a resistance method can disagree with a Laplacian method}\label{sec:theory}
+
+This section contains all the mathematics we use to explain the experiments. Section~\ref{sec:R} is from the paper; Section~\ref{sec:Rsym} is a short observation of our own, proved here.
+
+\paragraph{Notation (Section 2.1 of~\cite{DL}).} Let $d_i=(\Ldag)_{ii}$, let $\bar d$ be their mean, and let $\delta_i=d_i-\bar d$ be the \emph{resistance deviation} of vertex $i$. From the formula for $r_{ij}$ and $\Ldag\one=0$,
+\begin{equation}\label{eq:t}
+t_i=n\,d_i+\tr\Ldag,\qquad \bar t=2\tr\Ldag,\qquad t_i-\bar t=n\,\delta_i ,
+\end{equation}
+where $\bar t$ is the mean transmission. So $\delta_i>0$ means that vertex $i$ is more remote than average, and $\delta_i<0$ that it is more central. Lemma 2.1 writes $R=d\one^\top+\one d^\top-2\Ldag$, and therefore
+\begin{equation}\label{eq:split}
+\R \;=\; \Ro+2\Ldag,\qquad \Ro:=\T-d\one^\top-\one d^\top .
+\end{equation}
+The term $2\Ldag$ has the same eigenvectors as $L$, with eigenvalues $2/\lambda_i$; on its own it would reproduce Laplacian clustering. Everything new comes from $\Ro$, which depends only on the diagonal of $\Ldag$, that is, only on how remote each vertex is.
+
+\subsection{Unnormalized \texorpdfstring{\meth{R}}{R}: smoothness against remoteness}\label{sec:R}
+
+For a unit vector $w\perp\one$, \eqref{eq:split} gives $w^\top\R w=2n\bar d+2\,w^\top\Ldag w+n\sum_v\delta_v w(v)^2$ (Theorems 2.4 and 2.16). Hence the top eigenvector of $\R$ maximizes
+\[
+\underbrace{2\,w^\top\Ldag w}_{\text{smoothness term}}\;+\;\underbrace{n\sum_v\delta_v\,w(v)^2}_{\text{deviation term}} .
+\]
+Each term has a simple ceiling:
+\begin{itemize}
+\item the smoothness term is at most $2/\lambda_2$, reached exactly at the Fiedler vector (the community vector);
+\item the deviation term is at most $n\,\delta_{\max}$, approached by putting all of $w$ on the most remote vertex.
+\end{itemize}
+We call these the \emph{smoothness cap} and the \emph{deviation cap}, and their quotient
+\[
+\rho=\frac{n\,\delta_{\max}}{2/\lambda_2}
+\]
+the \emph{cap ratio}. If $\rho$ is small, $w$ should look like the Fiedler vector; if $\rho$ is large, $w$ should pile up on a few remote vertices and the sign split should cut them off. The caps are upper bounds, so this is a prediction rather than a theorem; we test it on every graph.
+
+\begin{lemma}[A leaf is always remote]\label{lem:leaf}
+Let $G$ be unweighted and let $v$ be a leaf with neighbour $u$. Then $t_v=t_u+n-2$, so $\delta_v=\delta_u+\frac{n-2}{n}$.
+\end{lemma}
+\begin{proof}
+Every path from $v$ passes through the edge $uv$, so the two resistances are in series: $r_{vj}=1+r_{uj}$ for every $j\ne v$. Summing over $j\notin\{u,v\}$ and adding $r_{vu}=1$ gives $t_v=(n-2)+\sum_{j\ne u,v}r_{uj}+1=t_u+n-2$, since $t_u=\sum_{j\ne u,v}r_{uj}+r_{uv}$. The second statement follows from~\eqref{eq:t}.
+\end{proof}
+So a single leaf raises the deviation cap to about $n\,(\delta_u+1)\gtrsim n$, far above the smoothness cap of a graph with clear communities.
+
+\subsection{Normalized \texorpdfstring{\meth{Rsym}}{Rsym}: smoothness against a centrality direction}\label{sec:Rsym}
+
+The paper gives no analogous pair of quantities for the normalized method. Decomposition~\eqref{eq:split} gives one. Let $\AM(t)$ and $\HM(t)$ denote the arithmetic and harmonic means of $t_1,\dots,t_n$.
+
+\begin{proposition}\label{prop:centrality}
+The generalized eigenproblem $\Ro x=\mu\,\T x$ has the eigenvalues
+\[
+0\ \ (x=\one),\qquad 1\ \ (\text{multiplicity } n-2),\qquad \kappa=\frac{\AM(t)}{\HM(t)}\ \ \Big(x^*_i=\frac1{t_i}-\frac1{\bar t}\Big).
+\]
+The eigenspace for $1$ is $\{x:\one^\top x=0,\ t^\top x=0\}$.
+\end{proposition}
+
+\begin{proof}
+By~\eqref{eq:t}, $d=\frac1n\big(t-\frac{\bar t}{2}\one\big)$, and $\one^\top t=n\bar t$.
+\begin{enumerate}[label=(\roman*),leftmargin=*]
+\item $\Ro\one=t-nd-(\one^\top d)\one=t-\big(t-\tfrac{\bar t}{2}\one\big)-\tfrac{\bar t}{2}\one=0$.
+\item If $\one^\top x=0$ and $t^\top x=0$, then $d^\top x=0$ as well, so $\Ro x=\T x$. These $x$ form a subspace of dimension $n-2$.
+\item For $x^*$ we have $\T x^*=\one-t/\bar t$. Further, $\one^\top x^*=\sum_i 1/t_i-n/\bar t=\frac{n}{\bar t}(\kappa-1)$, because $\kappa=\bar t\cdot\frac1n\sum_i 1/t_i$. Also $t^\top x^*=n-n=0$, so $d^\top x^*=-\frac{\bar t}{2n}\one^\top x^*=-\frac12(\kappa-1)$. Substituting,
+\[
+\Ro x^*=\Big(\one-\frac{t}{\bar t}\Big)-(\kappa-1)\Big(\frac{t}{\bar t}-\frac12\one\Big)+\frac12(\kappa-1)\one
+=\kappa\Big(\one-\frac{t}{\bar t}\Big)=\kappa\,\T x^* .
+\]
+\end{enumerate}
+The three parts account for $1+(n-2)+1=n$ eigenvectors, which are linearly independent when the $t_i$ are not all equal.
+\end{proof}
+
+\begin{remark}
+If all $t_i$ are equal (the graph is \emph{resistance-transmission regular} in the paper's sense), then $x^*=0$, $\kappa=1$, and the eigenvalue $1$ has multiplicity $n-1$. Our test suite checks the full spectrum numerically.
+\end{remark}
+
+\paragraph{What it means.} \meth{Rsym} maximizes $\dfrac{x^\top\Ro x+2\,x^\top\Ldag x}{x^\top\T x}$ over $x$ with $t^\top x=0$. Two kinds of vector compete.
+\begin{itemize}
+\item \emph{The centrality direction $x^*$.} The first part of the quotient already equals $\kappa=\AM/\HM\ge1$ (with equality only when all $t_i$ are equal), and the second part only adds. In particular, \emph{the top eigenvalue of \meth{Rsym} is always at least $\AM(t)/\HM(t)$}. The sign of $x^*_i$ is the sign of $\bar t-t_i$, so its sign split is ``central vertices against remote vertices''.
+\item \emph{A community vector} in the $(n-2)$-dimensional eigenspace. The first part gives exactly $1$, and the second gives roughly $2/(\lambda_2\bar t)$ for a vector close to the Fiedler vector.
+\end{itemize}
+We therefore compare the excess $\AM/\HM-1$ (how unequal the transmissions are) with the normalized smoothness $2/(\lambda_2\bar t)$ through the \emph{normalized ratio}
+\[
+\nu=\frac{\AM(t)/\HM(t)-1}{2/(\lambda_2\,\bar t)} .
+\]
+If $\nu>1$ we expect the \meth{Rsym} vector to be close to $x^*$, and to split central from remote vertices; if $\nu<1$ we expect it to follow the communities. Again this compares two candidate vectors and is a prediction, not a theorem; we test it by measuring the correlation between the \meth{Rsym} vector and $1/t$.
+
+\paragraph{Consequence.} \meth{Rsym} is helped when ``central against remote'' \emph{is} the community split (for example one dense and one sparse community), and hurt when centrality varies \emph{inside} each community (hubs and leaves).
+
+%=====================================================================
+\section{How the study was done}\label{sec:process}
+
+We worked in three stages and checked the code before trusting any number.
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Checks.} 24 automated checks: hand calculations on small graphs ($P_3$, a tree, $K_6$, a bowtie, cliques with a tail); the paper's identities (Theorem 2.4, Theorems 2.14 and 2.16, the cut identities behind Theorems 3.4 and 3.7, connected sign partitions~\cite{GLB}); Proposition~\ref{prop:centrality}; and invariance under rescaling the edge weights and adding self-loops.
+\item \textbf{Broad screening.} 36 graph families and 1{,}756 random graphs, each family varying one structural feature: degree regularity, heavy-tailed degrees, scale-free hubs, geometry, size and density imbalance, tails and bottlenecks, edge weights, and real $k$-nearest-neighbour data. The purpose was to find \emph{which} kinds of graph make the methods disagree.
+\item \textbf{Focused experiments} E1--E5 on the interesting families, with controlled parameter sweeps and 30 to 40 random graphs per setting, plus small drawn examples so that the partitions can be seen.
+\end{enumerate}
+Every random graph is drawn from a fixed seed, so every table and figure can be reproduced exactly. Effective resistance needs a connected graph, so a disconnected sample is drawn again; this conditions on connectivity but does not change the communities.
+
+\paragraph{Code audit.} Before the final runs, the code of both stages was checked line by line for bugs that could produce a false result. Ten were found and fixed (Appendix~\ref{app:bugs}). The most consequential: the sign split read floating-point noise on entries that are exactly zero in theory; self-loops changed \meth{Lsym} but nothing else; the screening drew different random graphs on every run; two generators silently added extra edges between the communities; and the edge-deletion experiment kept about four times too many edges between the communities. All numbers in this report come from the corrected code.
+
+\paragraph{Reading the diagrams.} In every node-link diagram the \emph{shape} of a vertex is its true community (circle or square) and the \emph{fill} is the side chosen by the method (white or dark). A perfect split has all circles in one colour and all squares in the other.
+
+%=====================================================================
+\section{Two small examples}\label{sec:toy}
+
+Before the large experiments we look at two graphs that are small enough to check by hand (Figure~\ref{fig:toy}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig1_toy_examples}
+\caption{(a) A bowtie: all four methods split it into its two triangles. (b) Two 4-cliques joined by one edge, with a tail $7$--$8$--$9$: \meth{R} cuts off the end of the tail, the other three methods separate the cliques.}\label{fig:toy}
+\end{figure}
+
+In the second graph the tip of the tail, vertex~9, is a leaf, so by Lemma~\ref{lem:leaf} it is the most remote vertex and its deviation is far above every other. \meth{R} therefore cuts off the tail end (vertices 8 and 9) instead of separating the cliques. These two behaviours, ``all methods agree'' and ``\meth{R} cuts off something remote'', are what the large experiments show again and again.
+
+%=====================================================================
+\section{Stage 1: broad screening of 36 graph families}\label{sec:screen}
+
+Each family varies one structural feature, with 81 to 569 vertices per graph, 2 to 105 graphs per family, and 1{,}756 graphs in total. Table~\ref{tab:screen} shows the mean ARI of each method with the sign split, together with the split by degree alone as a reference. The families are grouped by a fixed rule applied to the numbers: \emph{hard for every method} if both Laplacian methods are below $0.65$; otherwise \emph{\meth{Rsym} beats \meth{Lsym}} if it is ahead by more than $0.05$; otherwise \emph{\meth{R} works} if \meth{R} is at least $0.75$; otherwise \emph{only \meth{R} fails} if \meth{Rsym} is within $0.1$ of \meth{Lsym}; otherwise \emph{\meth{R} and \meth{Rsym} fail}.
+
+\begin{table}[p]
+\centering
+\input{tables/screening}
+\caption{Screening: mean ARI (sign split) per graph family. ``Degree'' is 1-D 2-means on the degree vector, which uses no spectral information.}\label{tab:screen}
+\end{table}
+
+\paragraph{What the screening shows, and which families we kept.}
+\begin{itemize}
+\item \textbf{\meth{R} works} only on families where every vertex is about equally remote: regular graphs, hypercubes, caveman graphs, a barbell, a single heavy bridge.
+\item \textbf{Only \meth{R} fails} on many ordinary families, including dense stochastic block models (SBMs) and bipartite blocks whose communities are obvious. \emph{Kept for E1--E3}: the question is \emph{when} \meth{R} breaks.
+\item \textbf{\meth{R} and \meth{Rsym} fail while the Laplacian methods work} whenever degrees vary a lot \emph{inside} each community: scale-free graphs (Barabási--Albert~\cite{BA}, Holme--Kim), degree-corrected SBMs with heavy tails, heavy-hub weights, and the Digits data. \emph{Kept for E4}.
+\item \textbf{\meth{Rsym} beats \meth{Lsym}} only on the size-imbalanced SBMs; it is level on the density-imbalanced ones and behind on core--periphery graphs. In all of these the degree-only score is high ($0.75$ to $1.00$), while it is at most $0.10$ everywhere else. \emph{Kept for E5}.
+\item \textbf{Hard for every method}: two random trees, two long grids, long tails (``lollipops'') and the BreastCancer data. These have no clear two-community structure for any spectral method, so they say nothing about resistance versus Laplacian and we did not pursue them.
+\end{itemize}
+
+%=====================================================================
+\section{E1: community separation and degree regularity}\label{sec:e1}
+
+\paragraph{E1.} Two communities of 100 vertices with $p_{in}=0.3$; $p_{out}$ is raised from $0.0005$ (about 5 edges between the communities) to $0.3$ (no community structure). 40 graphs per setting.
+
+\paragraph{E1b.} Is it really the \emph{unequal degrees} that hurt the resistance methods? We compare two kinds of community with the same average degree 10: random 10-regular graphs (every vertex has degree exactly 10) and Erdős--Rényi blocks with $p_{in}=10/99$ (degrees vary), joined by $k$ random edges. 30 graphs per setting.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig3_separation_regularity}
+\caption{E1 (left two panels): mean ARI and the two caps of \meth{R} against $p_{out}$. E1b (right two panels): regular against random communities of the same average degree. Shaded bands show $\pm1$ standard error of the mean.}\label{fig:e1}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e1}
+\caption{E1: mean ARI, median size of the smaller side of \meth{R}, and median caps.}\label{tab:e1}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e1b}
+\caption{E1b: regular against random communities, $k$ edges between them.}\label{tab:e1b}
+\end{table}
+
+\paragraph{Results.} In E1, \meth{L} and \meth{Lsym} are perfect up to $p_{out}=0.1$ and \meth{Rsym} up to $0.05$ (it scores $0.65$ at $0.1$). \meth{R} is perfect only up to $p_{out}=0.002$ (about 20 edges between the communities), scores $0.52$ at $0.005$, and is near $0$ from $0.01$ on, where it cuts off a single vertex. The caps cross between $0.002$ and $0.005$: more edges between the communities raise $\lambda_2$, so the smoothness cap falls from about 21 to 2 while the deviation cap stays near 4.
+
+In E1b, with regular communities \meth{R} is perfect up to 100 edges between the communities and still scores $0.97$ at 150; with random communities of the same average degree it already fails at 15 (ARI $0.00$, smaller side 1). The deviation cap explains the difference: about 1 to 5 for the regular blocks, where all vertices are almost equally remote, against 34 to 50 for the random blocks, where the lowest-degree vertices are remote. \meth{Rsym} tells the same story more mildly: perfect on regular blocks up to 220 edges, but on random blocks it drops to $0.43$ at 100 edges and $0.04$ at 150. There its vector is the centrality direction of Proposition~\ref{prop:centrality} (correlation with $1/t$ is $0.99$, $\nu\approx1.1$). \meth{Lsym} scores at least $0.89$ everywhere.
+
+So \emph{degree regularity protects both resistance methods}, as both explanations predict: if every vertex is equally remote, the deviation term and the centrality direction both vanish, and only the Laplacian part $2\Ldag$ is left.
+
+%=====================================================================
+\section{E2: density}\label{sec:e2}
+
+The ratio $p_{out}/p_{in}=0.01$ is fixed and both are scaled so that the average degree goes from 6 to 96. 40 graphs per setting.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig4_density}
+\caption{E2: mean ARI (left), the two caps of \meth{R} (middle), and the resistance deviation $\delta_v$ of each vertex against its degree for one graph at each of three densities (right).}\label{fig:e2}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e2}
+\caption{E2: mean ARI and median caps against the average degree.}\label{tab:e2}
+\end{table}
+
+\meth{L}, \meth{Lsym} and \meth{Rsym} are perfect at every density. \meth{R} scores $0.00$ at average degree 6, $0.42$ at 16, $0.97$ at 32 and $1.00$ from 48 on. In a sparse random graph some vertices have degree 1 or 2 and are therefore very remote; by Lemma~\ref{lem:leaf} one leaf adds about 1 to $\delta$, that is about $n=200$ to the deviation cap. The deviation cap falls from about 206 at degree 6 to $0.19$ at degree 96, while the smoothness cap only falls from about 25 to $1.1$. The caps cross between degree 32 and 48, where \meth{R} becomes reliable. The right panel of Figure~\ref{fig:e2} shows the cause directly: $\delta_v$ falls steadily with the degree of $v$.
+
+%=====================================================================
+\section{E3: a few unusual edges}\label{sec:e3}
+
+The base graph is two $G(100,0.3)$ communities joined by exactly 5 edges; all four methods are perfect on it. We then either (a) attach a path (``tail'') of 1 to 64 new vertices to one random vertex, or (b) add 5 to 100 extra edges between the communities. 30 graphs per setting.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig5_unusual_edges}
+\caption{E3: (left) one tail of increasing length (log scale; length 0 drawn at $0.5$); (middle) extra edges between the communities; (right) the two caps of \meth{R} in case (b).}\label{fig:e3}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e3a}
+\caption{E3a: a tail of the given length. ``Side'' is the median size of the smaller side.}\label{tab:e3a}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e3b}
+\caption{E3b: extra edges between the communities.}\label{tab:e3b}
+\end{table}
+
+\paragraph{(a) A tail.} \meth{R} fails with a tail of a \emph{single} vertex (ARI $0.00$) and cuts off the end of the tail: one leaf raises the deviation cap from about $4.6$ to about 197, as Lemma~\ref{lem:leaf} predicts, while the smoothness cap stays at about 21. \meth{L} and \meth{Rsym} are perfect up to a tail of 6 vertices; at 8 both cut off the tail. \meth{Lsym} survives up to 16 and fails at 32.
+
+The failure of \meth{L}, \meth{Rsym} and \meth{Lsym} is \emph{not} a resistance effect: the tail really is the cheapest thing to cut. A vector that changes slowly along a path costs very little in $x^\top Lx/x^\top x$. On one of these graphs the community vector costs $0.096$, while $\lambda_2$ drops from $0.093$ (no tail) to $0.034$ (tail of 8) and $0.0026$ (tail of 32); so from length 8 on, the Fiedler vector lives on the tail. \meth{Lsym} measures the cost relative to degree, $x^\top Lx/x^\top D_Gx$; the tail vertices have degree 2, so this cost stays above that of the community vector until the tail has 32 vertices, which is exactly where \meth{Lsym} fails.
+
+\paragraph{(b) Extra edges between the communities.} \meth{L}, \meth{Lsym} and \meth{Rsym} are perfect throughout. \meth{R} is perfect up to 15 extra edges, then scores $0.97$ at 20, $0.60$ at 40 and $0.07$ at 100. Each extra edge raises $\lambda_2$ and lowers the smoothness cap (from about 21 to $1.0$), while the deviation cap stays between about 4 and 5; the caps cross between 15 and 20 extra edges, and \meth{R} degrades soon after. Each community has about 1{,}500 internal edges, so 40 edges between them is still a very clear community structure.
+
+%=====================================================================
+\section{E4: scale-free communities and the position of the bridges}\label{sec:e4}
+
+The screening showed that both resistance methods struggle when each community contains hubs and leaves. To isolate this, each community is a Barabási--Albert graph~\cite{BA} on 100 vertices ($m=3$: each new vertex attaches to 3 existing ones, preferring high-degree vertices), and the two communities are joined by $k$ bridges placed in one of three ways: \emph{between hubs} (both ends among the highest-degree vertices), \emph{at random}, or \emph{between low-degree vertices}. Only the position of the bridges changes. 30 graphs per setting.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{fig6a_scale_free_diagrams}
+\caption{E4 with 35 bridges. (a) Bridges between hubs: \meth{Rsym} puts the high-degree vertices of \emph{both} communities on one side; its entries increase with degree (right). (b) Bridges between low-degree vertices: \meth{Rsym} follows the communities. Vertex size shows degree.}\label{fig:e4a}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig6b_scale_free_curves}
+\caption{E4: mean ARI against the number of bridges for the three placements.}\label{fig:e4b}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e4}
+\caption{E4: mean ARI and median diagnostics. $|\mathrm{corr}|$ is the absolute correlation between the \meth{Rsym} vector and $1/t$.}\label{tab:e4}
+\end{table}
+
+\paragraph{Results.} \meth{Lsym} and \meth{L} score at least $0.99$ for every placement and every $k$. \meth{Rsym} is perfect up to 20 bridges in all three cases. With 35 bridges it collapses to $0.00$ when the bridges join hubs ($0.10$ at random), but stays at $0.99$ when they join low-degree vertices. \meth{R} fails earlier everywhere, again least with bridges between low-degree vertices ($0.90$ at 20 bridges, against $0.17$ between hubs).
+
+\paragraph{What \meth{Rsym} does when it fails.} In Figure~\ref{fig:e4a}(a) the \meth{Rsym} split does not follow the communities at all: it puts the high-degree vertices of both communities on one side and the low-degree vertices of both on the other, and its entries are an increasing function of degree. Its correlation with $1/t$ is $1.00$ and $\nu>1$. This is the centrality direction $x^*$ of Proposition~\ref{prop:centrality}.
+
+\paragraph{Why the position of the bridges matters (hypothesis).} The inequality of transmissions, $\AM/\HM-1$, is about the same for the three placements ($0.051$, $0.044$ and $0.044$ at 50 bridges). What differs is $\lambda_2$: $0.57$ for bridges between hubs against $0.27$ between low-degree vertices. A bridge between two low-degree vertices is a \emph{weak} link between the communities, because its endpoints are themselves poorly connected to the rest of their own community; a bridge between two hubs is a strong one. A smaller $\lambda_2$ means a larger smoothness term $2/(\lambda_2\bar t)$, so the community vector keeps winning ($\nu$ stays below $0.65$) and \meth{Rsym} follows the communities. The same smaller $\lambda_2$ also delays the failure of \meth{R}.
+
+%=====================================================================
+\section{E5: the cases where \texorpdfstring{\meth{Rsym}}{Rsym} beats \texorpdfstring{\meth{Lsym}}{Lsym}}\label{sec:e5}
+
+The screening found one kind of graph where the normalized resistance method did \emph{better} than the normalized Laplacian: communities that differ in size or in density. We study three regimes, 30 graphs per setting.
+\begin{itemize}
+\item \textbf{Unequal sizes.} 200 vertices split into a large and a small community (the small one has 10 to 100 vertices), $p_{in}=0.3$, $p_{out}=0.05$.
+\item \textbf{Core--periphery.} A dense core of 60 vertices ($p=0.5$) and a sparse periphery of 140 ($p=0.05$), with $p_{out}$ from $0.01$ to $0.10$.
+\item \textbf{Unequal density.} Two communities of 100 vertices, one with $p_{in}=0.4$ and the other with $p_{in}$ from $0.04$ to $0.40$, $p_{out}=0.04$.
+\end{itemize}
+Here we report both rounding rules and the split by degree alone: if that already recovers the communities, the ``communities'' are really a degree split.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{fig7a_imbalance_diagrams}
+\caption{E5 examples. (a) Unequal sizes, 70 + 10 vertices. (b) Core--periphery with $p_{out}=0.10$. In both, the \meth{Rsym} entries increase with degree (right), and in (b) they are separated by a clear gap that the sign split does not use.}\label{fig:e5a}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig7b_imbalance_curves}
+\caption{E5: mean ARI with the sign split (top) and with 1-D 2-means (bottom). The dotted grey line is the split by degree alone.}\label{fig:e5b}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\input{tables/e5}
+\caption{E5: mean ARI with both rounding rules, the degree-only split, and the median $|\mathrm{corr}(\text{\meth{Rsym}},1/t)|$.}\label{tab:e5}
+\end{table}
+
+\paragraph{Results (sign split, as in the paper).} With unequal sizes and a small community of 10 vertices, \meth{Rsym} scores $0.67$ and \meth{Lsym} only $0.09$; with 20 vertices, $0.94$ against $0.26$; from 45 vertices on both are above $0.9$. On core--periphery graphs \meth{Lsym} is near perfect when core and periphery are well separated ($0.99$ at $p_{out}=0.01$) and falls to $0.09$ at $p_{out}=0.10$, while \meth{Rsym} stays between $0.33$ and $0.41$. With unequal density, at the most unequal setting \meth{Rsym} scores $0.83$ and \meth{Lsym} $0.69$; from $p_{in}=0.08$ on both are above $0.9$.
+
+\paragraph{Three observations change how these numbers should be read.}
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Degree alone already solves these cases.} In every setting where \meth{Rsym} beats \meth{Lsym}, the degree-only split scores at least $0.99$. It drops only as the two communities approach the same expected degree, where \meth{Lsym} and \meth{Rsym} both score at least $0.97$ anyway. In the small-community case each vertex of the small block has about $0.3\times9\approx2.7$ neighbours inside it and $0.05\times190\approx9.5$ outside, so its low degree, not a sparse cut, sets it apart. At $p_{out}=0.10$ in the core--periphery graphs, a periphery vertex is more likely to be joined to the core than to another periphery vertex; the periphery is not a community in the usual sense.
+\item \textbf{\meth{Rsym} succeeds here because of the mechanism that breaks it on scale-free graphs.} Its vector is the centrality direction $x^*$: the correlation with $1/t$ is $1.00$ in every setting where \meth{Rsym} beats \meth{Lsym} (Table~\ref{tab:e5}). When ``central against remote'' coincides with the planted split, that is the right answer; when it does not (Section~\ref{sec:e4}), it is the wrong one.
+\item \textbf{Part of the gap is the sign rule, not the vector.} With 1-D 2-means, \meth{Lsym} scores $0.85$ instead of $0.09$ on the smallest community, and \meth{Rsym} scores $0.97$ to $0.99$ instead of $0.33$ to $0.41$ on core--periphery graphs. Figure~\ref{fig:e5a}(b) shows why: the \meth{Rsym} entries of core and periphery are cleanly separated by a gap, but the vector must satisfy $\sum_i t_ix_i=0$ (Theorem 3.7), which puts its zero \emph{inside} the large periphery. For \meth{Lsym} the constraint $\sum_i (D_G)_{ii}\,x_i=0$ similarly pushes the zero into the large community when the sizes are very unequal.
+\end{enumerate}
+
+\paragraph{Conclusion of E5.} \meth{Rsym} beats \meth{Lsym} exactly on graphs whose two groups differ in how central their vertices are, which is also exactly where a simple degree threshold works. We do not count this as evidence that resistance clustering finds communities that the Laplacian misses; it finds the \emph{centrality split}.
+
+%=====================================================================
+\section{The two ratios on all 4{,}756 graphs}\label{sec:mech}
+
+Figure~\ref{fig:mech} and Tables~\ref{tab:rho}--\ref{tab:nu} collect every graph from the screening and from E1--E5.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig8_mechanisms}
+\caption{Every graph is one point. Left: ARI of \meth{R} against the cap ratio $\rho$. Middle: the largest share $\max_v w(v)^2$ of the top eigenvector of $\R$ on a single vertex. Right: $|\mathrm{corr}|$ between the \meth{Rsym} vector and $1/t$ against the normalized ratio $\nu$. Black lines are bin means (left) and medians (right).}\label{fig:mech}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\input{tables/rho}
+\caption{\meth{R} on all graphs, grouped by the cap ratio $\rho$.}\label{tab:rho}
+\vspace{1.2em}
+\input{tables/nu}
+\caption{\meth{Rsym} on all graphs, grouped by the normalized ratio $\nu$. $|\mathrm{corr}|$ is the absolute correlation between the \meth{Rsym} vector and $1/t$.}\label{tab:nu}
+\end{table}
+
+\paragraph{\meth{R}.} For $\rho\le0.5$, \meth{R} scored above $0.95$ on all 457 graphs, and its top eigenvector is spread over the whole graph (the largest share on one vertex is about 1\%). Between 1 and 3 the outcome is mixed. Above 3, \meth{R} failed on 87\% ($3<\rho\le10$) and 93\% ($\rho>10$) of the graphs, and in the typical such graph more than 98\% of $w$ sits on a \emph{single} vertex. Changing the separation, the density, the degree distribution or a few edges matters for \meth{R} only through these two caps.
+
+\paragraph{\meth{Rsym}.} For $\nu\le0.3$ (2{,}500 graphs) the \meth{Rsym} vector is unrelated to $1/t$ (median correlation $0.05$) and \meth{Rsym} scores the same as \meth{Lsym} ($0.95$ against $0.95$). For $\nu>1$ the correlation is above $0.9$ on 99\% of the graphs: the vector is the centrality direction. The switch happens between about $\nu=0.5$ and $\nu=1$, which is where a comparison of two rough estimates can be expected to be accurate. Whether the switch is good or bad for clustering depends on whether centrality matches the communities (Sections~\ref{sec:e4} and~\ref{sec:e5}).
+
+Neither ratio is a theorem about the partition. Both come from comparing the largest possible values of two competing terms, and both predict what the eigenvector does with high reliability on every family we tried.
+
+%=====================================================================
+\section{Real data}\label{sec:real}
+
+\begin{itemize}
+\item \textbf{Zachary's karate club}~\cite{Z}: 34 members, 78 friendships, two known factions.
+\item \textbf{Iris, Wine and Digits}, the data sets of Section 3.3 of~\cite{DL}, with the same pairs of classes (for Wine, classes 1 and 2 with 0-based labels, $n=119$, matching the paper's figure). As in the paper we build a weighted $k$-nearest-neighbour graph on standardized features with weights $w_{ij}=\exp(-\lVert x_i-x_j\rVert^2/2\sigma^2)$, with $k=30$ and $\sigma$ the median neighbour distance.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\input{tables/real}
+\caption{Real data: ARI (sign split), size of the smaller side, the two caps of \meth{R}, and $\nu$.}\label{tab:real}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig9_real_data}
+\caption{(a) The karate club split by each method. (b) Digits 3 vs 8: the sorted \meth{Lsym} vector separates the two digits; the \meth{Rsym} vector does not, and plotted against $1/t_i-1/\bar t$ it lies on a straight line.}\label{fig:real}
+\end{figure}
+
+\paragraph{Results.}
+\begin{itemize}
+\item \textbf{Iris.} The two classes are almost separate (smoothness cap 79 against deviation cap 11). All four methods are perfect.
+\item \textbf{Wine.} The Laplacian methods and \meth{Rsym} agree ($0.78$ to $0.81$). \meth{R} cuts off a single observation (deviation cap 17 against smoothness cap $1.0$).
+\item \textbf{Karate club.} \meth{L} and \meth{Lsym} score $0.77$, \meth{Rsym} $0.57$, and \meth{R} cuts off one member.
+\item \textbf{Digits 3 vs 8.} Only \meth{Lsym} finds the two digits ($0.80$). \meth{R} and \meth{L} cut off one or two observations. \meth{Rsym} cuts off 12 observations, and its vector \emph{is} the centrality direction: plotted against $1/t_i-1/\bar t$ it lies on a straight line (correlation $1.00$, $\nu\approx1.1$).
+\end{itemize}
+
+\paragraph{A caveat about the graph.} With one global $\sigma$, a few Digits images are only weakly attached: the smallest weighted degree is $0.08$, against a median of 24. \meth{R} cuts off exactly the least-attached image, \meth{L} the first and third least-attached, and \meth{Rsym} 12 of the 13 least-attached. That says as much about the graph construction as about the methods; \meth{Lsym} is protected because it measures cuts relative to degree. We used a single $(k,\sigma)$, as in the paper; the screening varied $k$ from 5 to 50 with the same conclusions, but not $\sigma$.
+
+\paragraph{Compared with the paper.} Section 3.3 of~\cite{DL} reports that the resistance method agrees with the classical one on Iris and Wine and is driven by a few observations on Digits. Our \meth{Rsym} shows exactly this pattern, and Proposition~\ref{prop:centrality} says which observations drive it: those whose transmission is far from the average.
+
+%=====================================================================
+\section{Conclusions}\label{sec:conclusion}
+
+\paragraph{When is resistance-based clustering useful?}
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Unnormalized \meth{R}} finds communities only on graphs where no vertex is much more remote than the others (regular, dense, or very sharply separated graphs). Otherwise its top eigenvector concentrates on the most remote vertex, as Theorem 2.16 implies, and the cap ratio $\rho=n\delta_{\max}/(2/\lambda_2)$ predicts when. As a clustering method it is fragile: a single leaf breaks it. As a detector of the most remote vertex it does exactly what the theory says.
+\item \textbf{Normalized \meth{Rsym}} usually agrees with the Laplacian methods. Its one systematic difference is the centrality direction $1/t_i-1/\bar t$, an exact eigenvector of the remoteness part of the problem (Proposition~\ref{prop:centrality}). \meth{Rsym} switches to it when $\nu$ is above about 1.
+\item \textbf{\meth{Rsym} hurts} when centrality varies \emph{inside} the communities (hubs and leaves): it then groups the hubs of both communities together. The position of the bridges between the communities matters through $\lambda_2$: bridges between low-degree vertices are weak and leave \meth{Rsym} working.
+\item \textbf{\meth{Rsym} helps} when centrality differs \emph{between} the communities (unequal size or density, core--periphery). This is the only situation where it beat the normalized Laplacian, and in almost all of it a degree threshold did just as well.
+\item \textbf{Compared with ordinary Laplacian clustering}, the normalized Laplacian was the most reliable method overall. We found no family where a resistance method found communities that both the Laplacian methods and a degree split missed.
+\end{enumerate}
+
+\paragraph{Hypotheses we did not prove.}
+\begin{itemize}
+\item The thresholds $\rho\approx1$--$3$ and $\nu\approx0.5$--$1$ are empirical. Both ratios compare upper bounds or rough estimates of two competing terms; a sharper analysis would treat the coupling between them.
+\item In E4 we explain the effect of the bridge position by $\lambda_2$ alone. Table~\ref{tab:e4} supports this, since the transmission inequality barely changes, but we did not separate the two effects in a controlled experiment.
+\end{itemize}
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item Two clusters only, as in the paper's theory; graphs of 34 to 569 vertices.
+\item The results depend on the rounding rule. We report the sign split (the paper's rule) and 1-D 2-means, and no other rules.
+\item The real-data graphs use one Gaussian width $\sigma$; the near-isolated Digits images are partly a product of that choice.
+\end{itemize}
+
+\vspace{1ex}
+\noindent{\small\textit{Use of AI tools.} An AI coding assistant (Claude Code, Anthropic) was used to assist with the implementation, the running of the experiments and the preparation of this report.}
+
+%=====================================================================
+\begin{thebibliography}{9}
+\bibitem{DL} P.~Deshpande and G.~Lather, \emph{Spectral properties of the resistance Laplacian with applications to data clustering and anomaly detection}, arXiv:2609.04768, 2026.
+\bibitem{GLB} V.~Gupta, G.~Lather and R.~Balaji, \emph{Spectral partition of connected graphs by resistance Laplacian matrices}, Archiv der Mathematik \textbf{126} (2026), 483--491.
+\bibitem{SM} J.~Shi and J.~Malik, \emph{Normalized cuts and image segmentation}, IEEE Transactions on Pattern Analysis and Machine Intelligence \textbf{22} (2000), 888--905.
+\bibitem{BA} A.-L.~Barabási and R.~Albert, \emph{Emergence of scaling in random networks}, Science \textbf{286} (1999), 509--512.
+\bibitem{Z} W.~W.~Zachary, \emph{An information flow model for conflict and fission in small groups}, Journal of Anthropological Research \textbf{33} (1977), 452--473.
+\end{thebibliography}
+
+%=====================================================================
+\appendix
+\section{Bugs found and fixed before the final runs}\label{app:bugs}
+
+All numbers in this report come from the corrected code. Every fix is checked by a test or by re-running the affected experiment.
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}r l Y Y Y@{}}
+\toprule
+ & Where & Problem & Effect if left in & Fix \\
+\midrule
+1 & \texttt{reslap.py} & Self-loops entered the degree used by \meth{Lsym} but cancel in $L$ & \meth{Lsym} changed, other methods did not & Remove the diagonal first \\
+2 & \texttt{reslap.py} & No check for symmetric, non-negative, finite input & An asymmetric $A$ was silently read as its lower triangle & Validate the input \\
+3 & \texttt{reslap.py} & Connectivity tested by $\lambda_2>10^{-9}$, which depends on the scale of the weights & Valid weighted graphs rejected & Test connectivity on the graph itself \\
+4 & \texttt{reslap.py} & Sign split read floating-point noise ($\pm10^{-15}$) on entries that are exactly 0 in theory & Sides broken into many pieces & Treat entries below $10^{-10}$ times the largest as 0 \\
+5 & screening & Seeds from Python's \texttt{hash()}, which changes every run & Different random graphs on every run & Seeds from SHA-256 of the setting \\
+6 & screening & Two generators could add edges between the communities when repairing connectivity & Communities less separated than stated & Repair each community separately \\
+7 & screening & Summary files used by the report were not produced by any script & Report could not be regenerated & Generate them in the analysis script \\
+8 & \texttt{graphs.py} & Wine class pair did not match the paper's figure; $k$-NN via a library that hangs on Windows & Mismatch with the paper & Use the paper's pair; NumPy/SciPy $k$-NN \\
+9 & screening & The protected spanning tree in the edge-deletion family favoured edges between the communities & About $4\times$ too many such edges kept; \meth{Rsym} appeared to fail ($0.02$) & Random spanning tree; \meth{Rsym} now $1.00$ \\
+10 & invariant tests & A numerically wrong case (bridge weight $10^{-10}$) was labelled ``OK'' & Overstated numerical robustness & Labelled ``inaccurate'' when the Theorem 2.4 residual exceeds $10^{-6}$ \\
+\bottomrule
+\end{tabularx}
+\caption{Bugs found by the code audit.}\label{tab:bugs}
+\end{table}
+
+Two problems of \emph{interpretation} were also found and are handled in the text: the cases where \meth{Rsym} beats \meth{Lsym} are degree splits (Section~\ref{sec:e5}), and part of that gap is due to the sign rule.
+
+\section{Reproducing the results}\label{app:repro}
+
+All code is in the project folder. With Python 3.12 (NumPy, SciPy, pandas, NetworkX, scikit-learn, Matplotlib) and a \LaTeX{} installation:
+\begin{verbatim}
+python test_reslap.py                     # 24 checks
+python stress_test/stress_clustering.py   # screening, about 5 minutes
+python stress_test/test_invariants.py     # identity checks
+python run_experiments.py                 # E1-E5, about 7 minutes
+python build_report.py                    # figures (and a companion notebook)
+python report/build.py                    # tables and this PDF
+\end{verbatim}
+
+\end{document}
